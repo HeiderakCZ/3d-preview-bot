@@ -23,11 +23,10 @@ classifiers = [
 dependencies = [
     "discord.py>=2.4,<3",
     "trimesh>=4.4",
+    "networkx>=3.0",
     "numpy>=1.26",
     "pillow>=10.2",
     "cascadio>=0.0.12",
-    # Keeps dense meshes looking right. A pure NumPy fallback is used when
-    # the wheel is unavailable for the platform.
     "fast-simplification>=0.1.9",
 ]
 
