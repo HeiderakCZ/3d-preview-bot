@@ -1,26 +1,26 @@
-# 3D PREVIEW BOT
+# 3D Preview Bot
 
-Bot pro generování 3D náhledů.
+A bot that generates 3D previews.
 
-## Struktura
+## Structure
 
-_(zatím prázdné — projekt se teprve zakládá)_
+_(empty for now — the project is just being set up)_
 
-## Požadavky
+## Requirements
 
-_(doplnit podle zvoleného stacku)_
+_(to be added once the stack is chosen)_
 
-## Instalace
+## Installation
 
 ```bash
 git clone https://github.com/HeiderakCZ/3d-preview-bot.git
 cd 3d-preview-bot
 ```
 
-## Použití
+## Usage
 
-_(doplnit)_
+_(to be added)_
 
-## Licence
+## License
 
-Zatím neurčeno.
+Not decided yet.
