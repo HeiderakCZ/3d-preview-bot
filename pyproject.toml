@@ -27,6 +27,7 @@ dependencies = [
     "numpy>=1.26",
     "pillow>=10.2",
     "cascadio>=0.0.12",
+    "lxml>=5.0",
     "fast-simplification>=0.1.9",
 ]
 
