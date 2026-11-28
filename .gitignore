@@ -25,3 +25,13 @@ yarn-error.log*
 dist/
 build/
 *.log
+
+# Lokalni testovaci artefakty (modely a rendery)
+*.stl
+*.3mf
+*.step
+*.stp
+*.obj
+*.ply
+sample*.gif
+frame*.png

@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stlviewer"
+version = "0.1.0"
+description = "Discord bot that answers 3D model files with an animated preview GIF"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "HeiderakCZ" }]
+keywords = ["discord", "discord-bot", "stl", "3mf", "step", "3d", "preview", "gif"]
+classifiers = [
+    "Environment :: Console",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Graphics :: 3D Rendering",
+]
+dependencies = [
+    "discord.py>=2.4,<3",
+    "trimesh>=4.4",
+    "numpy>=1.26",
+    "pillow>=10.2",
+    "cascadio>=0.0.12",
+    # Keeps dense meshes looking right. A pure NumPy fallback is used when
+    # the wheel is unavailable for the platform.
+    "fast-simplification>=0.1.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+stlviewer = "stlviewer.__main__:main"
+stlviewer-render = "stlviewer.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/HeiderakCZ/3d-preview-bot"
+Issues = "https://github.com/HeiderakCZ/3d-preview-bot/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]

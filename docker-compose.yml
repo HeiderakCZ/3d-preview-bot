@@ -1,0 +1,27 @@
+services:
+  stlviewer:
+    build: .
+    # Published image alternative (see .github/workflows/docker.yml):
+    # image: ghcr.io/heiderakcz/3d-preview-bot:latest
+    image: stlviewer:latest
+    container_name: stlviewer
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      CACHE_DIR: /data/cache
+    volumes:
+      - cache:/data
+    # Rendering is CPU bound; keep a busy server responsive.
+    cpus: "2.0"
+    mem_limit: 2g
+    # The bot only writes to /data and /tmp.
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  cache:
