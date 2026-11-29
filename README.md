@@ -232,7 +232,7 @@ Everything lives in `.env`; every value has a working default except the token.
 | `RENDER_BACKGROUND` | `#1e1f22` | Background colour |
 | `RENDER_MODEL_COLOUR` | `#d7dce3` | Model colour |
 | `RENDER_COLOURS` | `96` | GIF palette size |
-| `MAX_FACES` | `20000` | Triangle budget after decimation |
+| `MAX_FACES` | `60000` | Triangle budget after decimation |
 | `CACHE_DIR` | `/data/cache` | Where rendered GIFs are stored |
 | `CACHE_MAX_MB` | `2048` | Cache budget, oldest entries go first |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |

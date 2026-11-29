@@ -31,16 +31,15 @@ def test_missing_entry_returns_none(tmp_path: Path) -> None:
 def test_prune_drops_the_oldest_entries(tmp_path: Path) -> None:
     cache = Cache(tmp_path, max_bytes=300)
 
-    for index, size in enumerate((200, 200, 200)):
-        source = tmp_path / f"source{index}.gif"
-        source.write_bytes(b"x" * size)
-        cache.put(f"key{index}", source)
+    for index in range(3):
+        path = cache.path_for(f"key{index}")
+        path.write_bytes(b"x" * 200)
         # make the ordering explicit instead of relying on clock resolution
         stamp = time.time() - (10 - index)
-        os.utime(cache.path_for(f"key{index}"), (stamp, stamp))
+        os.utime(path, (stamp, stamp))
 
     cache.prune()
 
-    remaining = [path for path in tmp_path.glob("key*.gif")]
-    assert len(remaining) <= 2
-    assert cache.get("key0") is None
+    assert not cache.path_for("key0").exists()
+    assert cache.path_for("key2").exists()
+    assert sum(path.stat().st_size for path in tmp_path.iterdir()) <= 300

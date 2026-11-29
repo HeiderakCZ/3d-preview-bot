@@ -108,7 +108,7 @@ class Settings:
     allowed_extensions: frozenset[str] = frozenset(DEFAULT_EXTENSIONS)
     max_file_mb: int = 25
     max_concurrent: int = 2
-    max_faces: int = 20000
+    max_faces: int = 60000
     cache_dir: Path = Path("/data/cache")
     cache_max_mb: int = 2048
     log_level: str = "INFO"
@@ -149,7 +149,7 @@ class Settings:
             allowed_extensions=_extensions("ALLOWED_EXTENSIONS"),
             max_file_mb=_integer("MAX_FILE_MB", 25, 1),
             max_concurrent=_integer("MAX_CONCURRENT", 2, 1),
-            max_faces=_integer("MAX_FACES", 20000, 100),
+            max_faces=_integer("MAX_FACES", 60000, 100),
             cache_dir=Path(_text("CACHE_DIR", "/data/cache")),
             cache_max_mb=_integer("CACHE_MAX_MB", 2048, 0),
             log_level=_text("LOG_LEVEL", "INFO").upper(),

@@ -57,12 +57,44 @@ def render_gif(
     background = _hex_to_rgb(options.background)
     base_colour = np.array(_hex_to_rgb(options.model_colour), dtype=np.float64)
     canvas = _gradient(options.size * options.supersample, background)
+    cull = _can_cull(points, triangles)
 
     images = [
-        _draw_frame(frame * scale, triangles, options, canvas, base_colour) for frame in rotated
+        _draw_frame(frame * scale, triangles, options, canvas, base_colour, cull)
+        for frame in rotated
     ]
     _save_gif(images, destination, options)
     return len(images)
+
+
+def _can_cull(vertices: np.ndarray, faces: np.ndarray) -> bool:
+    """True for a closed, consistently wound, outward facing mesh.
+
+    Painter's algorithm interleaves the two sides of a thin wall: viewed at an
+    angle they overlap on screen while their depths interleave. Dropping the
+    faces that point away from the camera removes the problem entirely, but it
+    is only safe when the surface is a proper closed shell.
+    """
+    edges = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    if len(edges) == 0:
+        return False
+    _, directed_counts = np.unique(edges, axis=0, return_counts=True)
+    _, undirected_counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+
+    # A handful of defects is fine (booleans and STEP tessellation leave a few);
+    # a real open surface has boundary edges everywhere.
+    tolerance = max(4, int(len(undirected_counts) * 0.001))
+    if int((undirected_counts == 1).sum()) > tolerance:
+        return False  # open surface, e.g. a sheet or a broken STL
+    if int((directed_counts > 1).sum()) > tolerance:
+        return False  # inconsistent winding: culling would punch holes
+
+    # Inverted winding would cull every face and the model would vanish.
+    corners = vertices[faces]
+    volume = np.einsum(
+        "ij,ij->i", corners[:, 0], np.cross(corners[:, 1], corners[:, 2])
+    ).sum()
+    return float(volume) > 0.0
 
 
 def _rotation(azimuth_deg: float, tilt_deg: float) -> np.ndarray:
@@ -82,6 +114,7 @@ def _draw_frame(
     options: RenderSettings,
     canvas: Image.Image,
     base_colour: np.ndarray,
+    cull: bool = False,
 ) -> Image.Image:
     pixels = options.size * options.supersample
     image = canvas.copy()
@@ -98,25 +131,34 @@ def _draw_frame(
     triangles = triangles[usable]
     normals = normals[usable] / lengths[usable, None]
 
-    # Two sided lighting: flip normals that point away from the camera so a
-    # mesh with inconsistent winding still shades correctly.
-    flipped = normals[:, 1] < 0.0
-    normals[flipped] *= -1.0
+    if cull:
+        # The camera looks along -Y, so only faces with a +Y normal are visible.
+        facing = normals[:, 1] > 0.0
+        if not np.any(facing):
+            return image
+        triangles = triangles[facing]
+        normals = normals[facing]
+        order = np.argsort(triangles[:, :, 1].mean(axis=1))
+        groups = [order]
+    else:
+        # Two passes: back facing polygons first, then the ones facing the
+        # camera. Within a pass the usual far-to-near order applies. Drawing
+        # the two sides of a thin wall in separate passes is what stops the
+        # back face from painting stripes over the front one.
+        facing = normals[:, 1] > 0.0
+        normals[~facing] *= -1.0  # two sided lighting
+        depth = triangles[:, :, 1].mean(axis=1)
+        back = np.flatnonzero(~facing)
+        front = np.flatnonzero(facing)
+        groups = [back[np.argsort(depth[back])], front[np.argsort(depth[front])]]
 
     lambert = np.clip(normals @ (KEY_LIGHT / np.linalg.norm(KEY_LIGHT)), 0.0, None)
     bounce = np.clip(normals @ (FILL_LIGHT / np.linalg.norm(FILL_LIGHT)), 0.0, None)
     shade = np.clip(0.24 + 0.78 * lambert + 0.15 * bounce, 0.0, 1.0)
 
+    colours = np.clip(base_colour[None, :] * shade[:, None], 0.0, 255.0).astype(np.uint8)
+
     depth = triangles[:, :, 1].mean(axis=1)
-    span = float(depth.max() - depth.min())
-    # A gentle depth cue only: a strong gradient shows up as banding
-    # across large flat faces.
-    fade = np.ones_like(depth)
-    if span > 0.0:
-        fade = 0.92 + 0.08 * (depth - depth.min()) / span
-
-    colours = np.clip(base_colour[None, :] * (shade * fade)[:, None], 0.0, 255.0).astype(np.uint8)
-
     screen_x = (triangles[:, :, 0] * 0.5 + 0.5) * pixels
     screen_y = (0.5 - triangles[:, :, 2] * 0.5) * pixels
     coordinates = np.stack((screen_x, screen_y), axis=2).reshape(len(triangles), 6)
@@ -124,12 +166,13 @@ def _draw_frame(
     draw = ImageDraw.Draw(image)
     coordinate_rows = coordinates.tolist()
     colour_rows = colours.tolist()
-    # Painter's algorithm: far faces first. Outline in the fill colour closes
-    # the hairline seams that appear between adjacent triangles.
-    for index in np.argsort(depth).tolist():
-        polygon = coordinate_rows[index]
-        colour = tuple(colour_rows[index])
-        draw.polygon(polygon, fill=colour, outline=colour)
+    # Outline in the fill colour closes the hairline seams that appear between
+    # adjacent triangles.
+    for group in groups:
+        for index in group.tolist():
+            polygon = coordinate_rows[index]
+            colour = tuple(colour_rows[index])
+            draw.polygon(polygon, fill=colour, outline=colour)
 
     if options.supersample > 1:
         return image.resize((options.size, options.size), Image.LANCZOS)

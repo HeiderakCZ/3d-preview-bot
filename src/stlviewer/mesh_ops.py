@@ -10,6 +10,10 @@ import trimesh
 
 log = logging.getLogger(__name__)
 
+# fast-simplification defaults to aggression 7, which is far too greedy for
+# mechanical parts: thin walls collapse and flat faces end up folded.
+QUADRIC_AGGRESSION = 3
+
 
 @dataclass(frozen=True)
 class MeshInfo:
@@ -53,25 +57,56 @@ def _reduce(mesh: trimesh.Trimesh, target: int) -> trimesh.Trimesh:
 
 
 def _quadric(mesh: trimesh.Trimesh, target: int) -> trimesh.Trimesh | None:
-    try:
-        reduced = mesh.simplify_quadric_decimation(face_count=target)
-    except Exception as exc:  # noqa: BLE001 - optional dependency missing
-        log.debug("quadric decimation unavailable (%s)", exc)
-        return None
-    if len(reduced.faces) == 0:
-        return None
-    if not _kept_shape(mesh, reduced):
-        log.debug("quadric decimation distorted the mesh, clustering instead")
-        return None
-    return reduced
+    """Try several aggression levels, preferring the gentlest that can reach the target."""
+    aggressions = (QUADRIC_AGGRESSION, 5, 7)
+    has_aggression = True
+    for aggression in aggressions:
+        try:
+            if has_aggression:
+                reduced = mesh.simplify_quadric_decimation(
+                    face_count=target, aggression=aggression
+                )
+            else:
+                reduced = mesh.simplify_quadric_decimation(face_count=target)
+        except TypeError:
+            has_aggression = False
+            try:
+                reduced = mesh.simplify_quadric_decimation(face_count=target)
+            except Exception as exc:  # noqa: BLE001 - optional dependency missing
+                log.debug("quadric decimation unavailable (%s)", exc)
+                return None
+        except Exception as exc:  # noqa: BLE001 - optional dependency missing
+            log.debug("quadric decimation unavailable (%s)", exc)
+            return None
+        if len(reduced.faces) == 0:
+            continue
+        if not _kept_shape(mesh, reduced):
+            continue
+        # Accept as soon as the target is reached; otherwise try harder.
+        if len(reduced.faces) <= int(target * 1.2):
+            return reduced
+    return None
 
 
 def _kept_shape(original: trimesh.Trimesh, reduced: trimesh.Trimesh) -> bool:
-    """Guard against decimators that fold a broken mesh into a tangle."""
+    """Guard against decimators that fold a broken mesh into a tangle.
+
+    Surface area alone is not enough: a collapsed thin wall keeps most of its
+    area while the enclosed volume falls apart, which is exactly what makes a
+    preview look "see through".
+    """
     area_before = float(original.area)
     area_after = float(reduced.area)
-    if area_before > 0.0 and not 0.75 <= area_after / area_before <= 1.30:
+    if area_before > 0.0 and not 0.85 <= area_after / area_before <= 1.20:
         return False
+
+    volume_before = float(original.volume)
+    volume_after = float(reduced.volume)
+    if abs(volume_before) > 1e-9:
+        ratio = volume_after / volume_before
+        if not 0.85 <= ratio <= 1.20:
+            return False
+
     before = np.asarray(original.extents, dtype=np.float64)
     after = np.asarray(reduced.extents, dtype=np.float64)
     ratio = after / np.maximum(before, 1e-9)
