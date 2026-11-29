@@ -14,6 +14,8 @@ __pycache__/
 .venv/
 venv/
 .env
+.pytest_cache/
+.ruff_cache/
 
 # Node
 node_modules/
@@ -26,12 +28,12 @@ dist/
 build/
 *.log
 
-# Lokalni testovaci artefakty (modely a rendery)
+# Lokalni testovaci artefakty (modely, rendery)
 *.stl
 *.3mf
 *.step
 *.stp
 *.obj
 *.ply
-sample*.gif
-frame*.png
+/*.gif
+/*.png

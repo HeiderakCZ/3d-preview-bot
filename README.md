@@ -7,64 +7,199 @@ and the bot replies with a spinning GIF of the part, plus its size and triangle
 count. No commands needed, no GPU required.
 
 ```
-user  ──▶  bracket.step  (2.4 MB)
-bot   ◀──  bracket.gif   (1.1 MB)  60 × 40 × 25 mm · 18 402 triangles
+user  ──▶  bracket.step   (2.4 MB)
+bot   ◀──  bracket.gif    (1.1 MB)   60 × 40 × 25 mm · 18 402 triangles
 ```
 
 ## Features
 
-- **Zero-friction**: watches every channel of the server, reacts to attachments
-- **Real CAD support**: STEP, STP, IGES and BREP are tessellated with OpenCASCADE
-- **CPU only**: a small NumPy + Pillow rasteriser, so it runs on a €3 VPS
-- **Fast**: typical part renders in 1–3 s, cached by file hash afterwards
-- **Safe with big files**: decimates dense meshes and caps memory/CPU
-- **Self-hosted**: one `docker compose up -d`, no external services
+- **Zero friction** — watches every channel of the server and reacts to attachments
+- **Real CAD support** — STEP, STP, IGES and BREP are tessellated with OpenCASCADE
+- **CPU only** — a small NumPy + Pillow rasteriser, so it runs on a cheap VPS
+- **Fast** — a typical part renders in 1–3 s and is cached by file hash afterwards
+- **Safe with big files** — decimates dense meshes, caps CPU and memory
+- **Self-hosted** — one `docker compose up -d`, no external services
 
 ## Supported formats
 
 | Family | Extensions | Notes |
 | --- | --- | --- |
 | 3D printing | `stl`, `3mf` | binary and ASCII |
-| CAD | `step`, `stp`, `iges`, `igs`, `brep` | converted via OpenCASCADE |
+| CAD | `step`, `stp`, `iges`, `igs`, `brep` | converted through OpenCASCADE |
 | Mesh | `obj`, `ply`, `glb`, `gltf`, `off`, `dae` | glTF needs embedded buffers |
 
-Dimensions are reported in millimetres, the unit every one of these formats
-assumes by convention.
+Dimensions are reported in millimetres, the unit all of these formats assume by
+convention.
 
-## Quick start
+---
 
-Requirements: a Linux server with Docker and Docker Compose, and a Discord
-application (2 minutes to create, see below).
+# Install on a VPS (Debian 13 + Docker)
+
+The whole installation takes about 10 minutes. You need:
+
+- a VPS with **Debian 13 (trixie)**, at least 1 vCPU / 1 GB RAM / 2 GB disk
+- **root** or `sudo` access over SSH
+- a Discord account with *Manage Server* permission on the server where the bot
+  should run
+
+No ports have to be opened: the bot connects out to Discord, nothing connects in.
+
+## Step 1 — Connect to the server
+
+From your own computer:
 
 ```bash
-git clone https://github.com/HeiderakCZ/3d-preview-bot.git
-cd 3d-preview-bot
-
-cp .env.example .env
-nano .env                     # paste DISCORD_TOKEN=...
-
-docker compose up -d --build
-docker compose logs -f        # "logged in as STLVIEWER#1234"
+ssh root@YOUR_SERVER_IP
 ```
 
-Invite the bot to your server and drop a model into any channel.
+If you log in as a normal user, prefix every `docker` command below with `sudo`.
 
-### 1. Create the Discord application
+Update the system first:
 
-1. Open <https://discord.com/developers/applications> → **New Application**
-2. Name it **STLVIEWER** (this is the name users see)
-3. **Bot** tab → **Reset Token** → copy the token into `.env`
-4. **Bot** tab → *Privileged Gateway Intents* → enable **Message Content Intent**
-   (without it Discord sends no attachment data at all)
-5. **OAuth2 → URL Generator**: scopes `bot` and `applications.commands`,
-   permissions *Send Messages*, *Embed Links*, *Attach Files*, *Add Reactions*,
-   *Read Message History*
+```bash
+apt update && apt upgrade -y
+```
 
-Or just open this link with your client ID filled in:
+## Step 2 — Install Docker
+
+```bash
+curl -fsSL https://get.docker.com | sh
+systemctl enable --now docker
+```
+
+Check both parts are there:
+
+```bash
+docker --version          # Docker version 2x.x.x
+docker compose version    # Docker Compose version v2.x.x
+```
+
+> Optional: run Docker without `sudo` for your user, then log out and back in.
+>
+> ```bash
+> usermod -aG docker $USER
+> ```
+
+## Step 3 — Create the Discord application
+
+1. Open <https://discord.com/developers/applications> and click **New Application**.
+2. Name it **STLVIEWER** — this is the name members will see.
+3. Go to **Bot** → **Reset Token** → **Copy**. This is your `DISCORD_TOKEN`;
+   treat it like a password, it is shown only once.
+4. Still on **Bot**, scroll to *Privileged Gateway Intents* and enable
+   **Message Content Intent**. Without it Discord sends no attachment data and
+   the bot will never react to a file.
+5. Note the **Application ID** from the *General Information* page — you need it
+   in Step 7.
+
+## Step 4 — Download the bot
+
+```bash
+apt install -y git
+git clone https://github.com/HeiderakCZ/3d-preview-bot.git
+cd 3d-preview-bot
+```
+
+## Step 5 — Configure it
+
+```bash
+cp .env.example .env
+nano .env
+```
+
+The only mandatory line is the token:
+
+```dotenv
+DISCORD_TOKEN=your-token-from-step-3
+```
+
+Everything else has a working default. Optional but useful:
+
+```dotenv
+GUILD_IDS=123456789012345678      # only serve this server (comma separated)
+MAX_CONCURRENT=2                  # parallel renders, 1 per vCPU is fine
+RENDER_SIZE=512                   # frame size in pixels
+```
+
+Save with `Ctrl+O`, `Enter`, then exit with `Ctrl+X`.
+
+> The `.env` file contains a secret. It is already listed in `.gitignore`, never
+> commit or share it.
+
+## Step 6 — Start the bot
+
+```bash
+docker compose up -d --build
+```
+
+The first build downloads Python and the dependencies, so it takes a few
+minutes. Watch the log until it reports a successful login:
+
+```bash
+docker compose logs -f
+```
+
+```
+stlviewer  | 2026-11-29 12:00:03 INFO     stlviewer: starting STLVIEWER (size=512px, frames=32, workers=2)
+stlviewer  | 2026-11-29 12:00:05 INFO     stlviewer.bot: logged in as STLVIEWER#4821 (123456789012345678)
+stlviewer  | 2026-11-29 12:00:05 INFO     stlviewer.bot: synced commands to My Server
+```
+
+Press `Ctrl+C` to stop following the log — the bot keeps running in the
+background. It is configured with `restart: unless-stopped`, so it also comes
+back after a reboot or a crash.
+
+## Step 7 — Invite the bot to your server
+
+Replace `YOUR_CLIENT_ID` with the Application ID from Step 3 and open the link
+in a browser:
 
 ```
 https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&permissions=116800&scope=bot%20applications.commands
 ```
+
+Pick your server, confirm the permissions (*Send Messages*, *Embed Links*,
+*Attach Files*, *Add Reactions*, *Read Message History*) and authorize.
+
+## Step 8 — Test it
+
+1. In any channel of that server, drag an **STL**, **3MF** or **STEP** file into
+   the message box and send it.
+2. The bot adds ⏳ to your message, then ✅, and replies with the spinning
+   preview.
+3. Type `/preview` to see the slash command, or right-click any message with a
+   model → **Apps → Preview 3D model**.
+
+If nothing happens, see [Troubleshooting](#troubleshooting).
+
+## Step 9 — Update later
+
+```bash
+cd 3d-preview-bot
+git pull
+docker compose up -d --build
+```
+
+The cache lives in a Docker volume and survives updates.
+
+## Step 10 — Maintenance commands
+
+```bash
+docker compose ps                  # is it running?
+docker compose logs -f --tail=100  # last 100 log lines, live
+docker compose restart             # restart
+docker compose down                # stop and remove the container
+docker compose up -d               # start again
+docker stats stlviewer             # CPU / RAM usage
+```
+
+To wipe the preview cache as well:
+
+```bash
+docker compose down -v
+```
+
+---
 
 ## Commands
 
@@ -73,7 +208,7 @@ https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&permissions=116800
 | `/preview file:<attachment>` | Render a model on demand |
 | `/about` | Formats, limits and version |
 | `/ping` | Latency check |
-| Right click a message → **Apps → Preview 3D model** | Render a file posted earlier |
+| Right-click a message → **Apps → Preview 3D model** | Render a file posted earlier |
 
 Automatic previews are the main path: the bot reacts with ⏳ while it works,
 then ✅ (or ❌ with a short reason) and posts the GIF.
@@ -102,8 +237,8 @@ Everything lives in `.env`; every value has a working default except the token.
 | `CACHE_MAX_MB` | `2048` | Cache budget, oldest entries go first |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 
-A 512 px / 32 frame preview is roughly 0.8–1.5 MB, comfortably inside
-Discord's upload limit.
+A 512 px / 32 frame preview is roughly 0.8–1.5 MB, comfortably inside Discord's
+upload limit.
 
 ## How it works
 
@@ -111,21 +246,20 @@ Discord's upload limit.
 attachment ──▶ sha256 ──▶ cache hit? ──▶ reply
                   │
                   └──▶ worker process
-                         load  (trimesh / cascadio → OpenCASCADE)
-                         clean (merge the vertex soup, drop degenerate faces)
-                         decimate (quadric, with a clustering fallback)
-                         render (orthographic turntable, flat shading)
-                         quantise → animated GIF
+                         load      trimesh, cascadio → OpenCASCADE for STEP
+                         clean     merge the vertex soup, drop degenerate faces
+                         decimate  quadric, with a clustering fallback
+                         render    orthographic turntable, flat shading
+                         quantise  animated GIF
 ```
 
-Rendering happens in a `ProcessPoolExecutor`, so a heavy model never blocks
-the event loop or the other previews. Each job is capped by `MAX_FACES`,
+Rendering runs in a `ProcessPoolExecutor`, so a heavy model never blocks the
+event loop or other previews. Every job is bounded by `MAX_FACES`,
 `MAX_CONCURRENT` and a 5 minute timeout.
 
-The renderer is deliberately boring: it projects triangles with NumPy, shades
-them with a two-light Lambert model and paints them back to front with Pillow.
-That means no EGL, no OSMesa, no Xvfb — the Docker image stays small and works
-on any VPS, including ARM.
+The renderer is deliberately boring: NumPy projects the triangles, a two-light
+Lambert model shades them, Pillow paints them back to front. No EGL, no OSMesa,
+no Xvfb — the image stays small and works on any VPS, ARM included.
 
 ## Running without Docker
 
@@ -154,14 +288,17 @@ ruff check .
 
 ## Troubleshooting
 
-| Symptom | Cause |
+| Symptom | Cause and fix |
 | --- | --- |
-| Bot online but never reacts | **Message Content Intent** is off, or the bot cannot read the channel |
-| `PrivilegedIntentsRequired` on start | Same intent, enable it in the developer portal |
-| `CAD support needs the 'cascadio' package` | The wheel is missing for your platform; `pip install cascadio` |
-| Nothing happens for a 30 MB file | Discord's bot download limit; raise `MAX_FILE_MB` only up to 25 |
-| Previews look blocky | `fast-simplification` is missing (clustering fallback); raise `MAX_FACES` |
-| Command missing in Discord | Re-invite with the `applications.commands` scope |
+| Bot is online but never reacts to files | **Message Content Intent** is off in the developer portal |
+| `PrivilegedIntentsRequired` in the log | Same intent — enable it, then `docker compose restart` |
+| `docker: command not found` | Docker is not installed, or you need `sudo` / a new SSH session after `usermod` |
+| Build fails with `Killed` / `exit code 137` | Not enough RAM (1 GB is tight). Add swap: `fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile` |
+| `CAD support needs the 'cascadio' package` | The wheel is missing for your platform: `pip install cascadio` |
+| Nothing happens for a 30 MB file | Discord's bot download cap is 25 MB; `MAX_FILE_MB` cannot go above it |
+| Previews look blocky | `fast-simplification` missing (clustering fallback) — raise `MAX_FACES` |
+| Slash commands are missing | Re-invite the bot with the `applications.commands` scope |
+| `Invalid token` on start | The token in `.env` was copied with a line break or is from another application |
 
 ## License
 
