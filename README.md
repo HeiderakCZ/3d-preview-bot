@@ -117,7 +117,7 @@ Everything else has a working default. Optional but useful:
 
 ```dotenv
 GUILD_IDS=123456789012345678      # only serve this server (comma separated)
-MAX_CONCURRENT=2                  # parallel renders, 1 per vCPU is fine
+MAX_CONCURRENT=1                  # parallel renders, keep 1 on a small VPS
 RENDER_SIZE=512                   # frame size in pixels
 ```
 
@@ -223,7 +223,8 @@ Everything lives in `.env`; every value has a working default except the token.
 | `GUILD_IDS` | empty | Comma separated server IDs; empty = all servers |
 | `ALLOWED_EXTENSIONS` | see `.env.example` | File types that trigger a preview |
 | `MAX_FILE_MB` | `25` | Ignore bigger files (Discord's own bot download cap) |
-| `MAX_CONCURRENT` | `2` | Parallel renders; one per vCPU is plenty |
+| `MAX_CONCURRENT` | `1` | Parallel renders; raise only together with `mem_limit` |
+| `MAX_WORKER_MB` | `1536` | Address space per render worker; heavier models fail cleanly |
 | `RENDER_SIZE` | `512` | Frame size in pixels |
 | `RENDER_FRAMES` | `32` | Frames per turn |
 | `RENDER_FRAME_MS` | `52` | Delay per frame |
@@ -260,17 +261,29 @@ Every family gets the reader that suits it instead of one generic path:
 | Pipeline | Formats | How it reads |
 | --- | --- | --- |
 | `stl` | `stl` | Binary layout parsed with `np.frombuffer`, ASCII falls back to trimesh |
-| `3mf` | `3mf` | `iterparse` straight out of the zip into `array` buffers |
+| `3mf` | `3mf` | Chunked byte regexes straight out of the zip, `lxml` fallback |
 | `cad` | `step`, `stp`, `iges`, `igs`, `brep` | OpenCASCADE via cascadio, converted to glTF |
 | `mesh` | `obj`, `ply`, `off`, `glb`, `gltf`, `dae` | trimesh |
 
-The 3MF reader matters for memory: the generic loader turns every coordinate
-into a Python object first, which costs ~3x the RAM of the streaming reader.
-A 12 MB package that used to push a worker past 2 GB now fits comfortably.
+The 3MF reader is the interesting one. A 12 MB package can expand to well over
+100 MB of XML, and a generic XML API costs one Python object per element. The
+fast path scans 1 MiB chunks with compiled byte regexes, converts whole runs of
+numbers with NumPy into float32/uint32 buffers, and only falls back to `lxml`
+when the file uses syntax it does not recognise.
 
-Rendering runs in a `ProcessPoolExecutor`, so a heavy model never blocks the
-event loop or other previews. Every job is bounded by `MAX_FACES`,
-`MAX_CONCURRENT` and a 5 minute timeout.
+Measured on 82k triangles (`scripts/bench_3mf.py`):
+
+| | time | peak memory |
+| --- | --- | --- |
+| generic loader (trimesh) | 0.41 s | +118 MB |
+| 3MF pipeline | 0.24 s | +26 MB |
+
+A 1M triangle package loads in 2.9 s with 71 MB peak and is clustered down to
+300k triangles before it ever reaches the renderer.
+
+Rendering runs in a `ProcessPoolExecutor` with a per-worker memory cap, so a
+heavy model fails with a readable message instead of taking the pool down.
+Every job is bounded by `MAX_FACES`, `MAX_CONCURRENT` and a 5 minute timeout.
 
 The renderer is deliberately boring: NumPy projects the triangles, a two-light
 Lambert model shades them, Pillow paints them back to front. No EGL, no OSMesa,
