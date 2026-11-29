@@ -86,7 +86,7 @@ class RenderSettings:
     tilt_deg: float = 18.0
     background: str = "#1e1f22"
     model_colour: str = "#d7dce3"
-    colours: int = 96
+    colours: int = 256
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -142,7 +142,7 @@ class Settings:
             tilt_deg=_number("RENDER_TILT", 18.0),
             background=_text("RENDER_BACKGROUND", "#1e1f22"),
             model_colour=_text("RENDER_MODEL_COLOUR", "#d7dce3"),
-            colours=_integer("RENDER_COLOURS", 96, 8),
+            colours=_integer("RENDER_COLOURS", 256, 8),
         )
         return cls(
             token=token,

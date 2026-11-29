@@ -65,6 +65,19 @@ def describe(mesh) -> tuple:
     return (len(mesh.faces), tuple(mesh.extents.round(4)), round(float(mesh.area), 4))
 
 
+def test_canonical_file_takes_the_fast_path(package: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lxml fallback is ~3x slower, so a plain file must never touch it."""
+
+    def boom(*args, **kwargs):
+        raise AssertionError("the slow fallback ran on a canonical file")
+
+    monkeypatch.setattr(threemf._FallbackParser, "__init__", boom)
+
+    mesh = load_model(package)
+
+    assert len(mesh.faces) == 2
+
+
 def test_fast_path_reads_the_mesh(package: Path) -> None:
     mesh = load_model(package)
     assert describe(mesh) == (2, (10.0, 10.0, 0.0), 100.0)

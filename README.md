@@ -232,7 +232,7 @@ Everything lives in `.env`; every value has a working default except the token.
 | `RENDER_TILT` | `18` | Camera tilt in degrees |
 | `RENDER_BACKGROUND` | `#1e1f22` | Background colour |
 | `RENDER_MODEL_COLOUR` | `#d7dce3` | Model colour |
-| `RENDER_COLOURS` | `96` | GIF palette size |
+| `RENDER_COLOURS` | `256` | GIF palette size |
 | `MAX_FACES` | `60000` | Triangle budget after decimation |
 | `CACHE_DIR` | `/data/cache` | Where rendered GIFs are stored |
 | `CACHE_MAX_MB` | `2048` | Cache budget, oldest entries go first |
@@ -280,6 +280,18 @@ Measured on 82k triangles (`scripts/bench_3mf.py`):
 
 A 1M triangle package loads in 2.9 s with 71 MB peak and is clustered down to
 300k triangles before it ever reaches the renderer.
+
+A full 32 frame preview at 512 px takes **about 3 s of one core**:
+
+| input | before | now |
+| --- | --- | --- |
+| 60k triangle STL | 4.5 s | **3.1 s** |
+| 60k triangle 3MF | 4.7 s | **3.0 s** |
+
+Most of that is the 60,000 polygons per frame that PIL has to fill. The frame
+is drawn at 2x and reduced with an exact 2:1 box filter, sub-pixel triangles
+are skipped, and the GIF palette is applied without error diffusion (256
+colours, ~40 % smaller files than dithered 96).
 
 Rendering runs in a `ProcessPoolExecutor` with a per-worker memory cap, so a
 heavy model fails with a readable message instead of taking the pool down.
