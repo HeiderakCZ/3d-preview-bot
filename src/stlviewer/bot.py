@@ -24,6 +24,7 @@ from .jobs import render_model
 from .limits import RateLimiter, WorkQueue
 from .loaders import SUPPORTED_EXTENSIONS, ModelLoadError
 from .render import RENDERER_VERSION
+from .workers import limit_worker_memory
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +50,7 @@ class StlViewer(commands.Bot):
         )
         self.settings = settings
         self.cache = Cache(settings.cache_dir, settings.cache_max_bytes)
-        self.pool = ProcessPoolExecutor(max_workers=settings.max_concurrent)
+        self.pool = self._new_pool()
         self.slots = asyncio.Semaphore(settings.max_concurrent)
         self.limiter = RateLimiter(settings.cooldown_seconds)
         self.queue = WorkQueue(settings.max_queue)
@@ -142,6 +143,12 @@ class StlViewer(commands.Bot):
             except TimeoutError:
                 await self._reply(message, f"**{attachment.filename}** — rendering took too long")
                 continue
+            except MemoryError:
+                await self._reply(
+                    message,
+                    f"**{attachment.filename}** — that model needs more memory than this server has",
+                )
+                continue
             except BrokenProcessPool:
                 await self._reply(
                     message,
@@ -215,12 +222,19 @@ class StlViewer(commands.Bot):
                 stored = self.cache.put(digest, target, meta=stats)
             return stored, stats
 
+    def _new_pool(self) -> ProcessPoolExecutor:
+        return ProcessPoolExecutor(
+            max_workers=self.settings.max_concurrent,
+            initializer=limit_worker_memory,
+            initargs=(self.settings.max_worker_mb,),
+        )
+
     def _restart_pool(self) -> None:
         """A crashed worker poisons the executor forever; build a fresh one."""
         log.warning("render worker died, restarting the process pool")
         with contextlib.suppress(Exception):
             self.pool.shutdown(wait=False, cancel_futures=True)
-        self.pool = ProcessPoolExecutor(max_workers=self.settings.max_concurrent)
+        self.pool = self._new_pool()
 
     async def _send_preview(
         self,

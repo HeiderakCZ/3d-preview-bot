@@ -109,6 +109,8 @@ class Settings:
     max_file_mb: int = 10
     max_concurrent: int = 2
     max_queue: int = 20
+    max_worker_mb: int = 1024
+    max_input_faces: int = 4000000
     cooldown_seconds: int = 10
     max_uncompressed_mb: int = 256
     max_faces: int = 60000
@@ -129,6 +131,7 @@ class Settings:
         return {
             "max_faces": self.max_faces,
             "max_uncompressed_bytes": self.max_uncompressed_mb * 1024 * 1024,
+            "max_input_faces": self.max_input_faces,
             "render": self.render.as_dict(),
         }
 
@@ -157,6 +160,8 @@ class Settings:
             max_file_mb=_integer("MAX_FILE_MB", 10, 1),
             max_concurrent=_integer("MAX_CONCURRENT", 2, 1),
             max_queue=_integer("MAX_QUEUE", 20, 1),
+            max_worker_mb=_integer("MAX_WORKER_MB", 1024, 0),
+            max_input_faces=_integer("MAX_INPUT_FACES", 4_000_000, 1000),
             cooldown_seconds=_integer("COOLDOWN_SECONDS", 10, 0),
             max_uncompressed_mb=_integer("MAX_UNCOMPRESSED_MB", 256, 1),
             max_faces=_integer("MAX_FACES", 60000, 100),

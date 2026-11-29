@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+import struct
 import zipfile
 from pathlib import Path
 
@@ -23,7 +24,12 @@ class ModelLoadError(RuntimeError):
     """The file could not be turned into a renderable mesh."""
 
 
-def load_model(path: Path, *, max_uncompressed_bytes: int = 256 * 1024 * 1024) -> trimesh.Trimesh:
+def load_model(
+    path: Path,
+    *,
+    max_uncompressed_bytes: int = 256 * 1024 * 1024,
+    max_input_faces: int = 4_000_000,
+) -> trimesh.Trimesh:
     """Load ``path`` and return one cleaned triangle mesh.
 
     Raises :class:`ModelLoadError` with a human readable reason when the file
@@ -33,7 +39,9 @@ def load_model(path: Path, *, max_uncompressed_bytes: int = 256 * 1024 * 1024) -
     if suffix not in SUPPORTED_EXTENSIONS:
         raise ModelLoadError(f".{suffix} is not a supported 3D format")
 
-    if suffix in {"3mf"}:
+    if suffix == "stl":
+        _guard_stl(path, max_input_faces)
+    elif suffix == "3mf":
         _guard_archive(path, max_uncompressed_bytes)
 
     scene = _load_cad(path, suffix) if suffix in CAD_EXTENSIONS else _load_mesh(path)
@@ -43,6 +51,31 @@ def load_model(path: Path, *, max_uncompressed_bytes: int = 256 * 1024 * 1024) -
     if len(mesh.faces) == 0:
         raise ModelLoadError("the file contains no triangles")
     return mesh
+
+
+def _guard_stl(path: Path, max_faces: int) -> None:
+    """Reject a hopelessly dense binary STL before trimesh allocates anything.
+
+    A binary STL stores its triangle count in bytes 80-84, so the decision
+    costs one read instead of a gigabyte of RAM.
+    """
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as handle:
+            header = handle.read(84)
+    except OSError:
+        return
+    if len(header) < 84:
+        return
+    count = struct.unpack("<I", header[80:84])[0]
+    expected = 84 + 50 * count
+    if size < expected or size - expected > 4096:
+        return  # not a binary STL (ASCII files start with "solid")
+    if count > max_faces:
+        raise ModelLoadError(
+            f"the mesh has {count:,} triangles, more than this server renders "
+            f"({max_faces:,})"
+        )
 
 
 def _guard_archive(path: Path, max_uncompressed_bytes: int) -> None:

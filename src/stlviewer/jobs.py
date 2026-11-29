@@ -25,7 +25,9 @@ def render_model(source: str, destination: str, options: dict) -> dict:
     render_settings = RenderSettings(**options["render"])
 
     mesh = load_model(
-        path, max_uncompressed_bytes=int(options.get("max_uncompressed_bytes", 256 * 1024 * 1024))
+        path,
+        max_uncompressed_bytes=int(options.get("max_uncompressed_bytes", 256 * 1024 * 1024)),
+        max_input_faces=int(options.get("max_input_faces", 4_000_000)),
     )
     mesh, info = prepare_mesh(mesh, int(options["max_faces"]))
 

@@ -227,6 +227,8 @@ Everything lives in `.env`; every value has a working default except the token.
 | `MAX_QUEUE` | `20` | Queued + running jobs before the bot answers "busy" |
 | `COOLDOWN_SECONDS` | `10` | Per-member wait between previews, `0` disables it |
 | `MAX_UNCOMPRESSED_MB` | `256` | 3MF archives may not expand beyond this |
+| `MAX_WORKER_MB` | `1024` | Address space per render worker; bigger models fail cleanly |
+| `MAX_INPUT_FACES` | `4000000` | Reject denser binary STLs before loading |
 | `RENDER_SIZE` | `512` | Frame size in pixels |
 | `RENDER_FRAMES` | `32` | Frames per turn |
 | `RENDER_FRAME_MS` | `52` | Delay per frame |
