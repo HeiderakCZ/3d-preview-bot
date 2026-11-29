@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import tempfile
+from collections.abc import AsyncIterator
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
@@ -129,6 +130,15 @@ class StlViewer(commands.Bot):
         self, message: discord.Message, attachments: list[discord.Attachment]
     ) -> None:
         await self._react(message, PENDING)
+        # "STLVIEWER is typing..." while the render runs, like a person answering.
+        async with _typing(message.channel):
+            delivered = await self._deliver(message, attachments)
+        await self._unreact(message, PENDING)
+        await self._react(message, DONE if delivered else FAILED)
+
+    async def _deliver(
+        self, message: discord.Message, attachments: list[discord.Attachment]
+    ) -> int:
         delivered = 0
         for attachment in attachments:
             try:
@@ -164,8 +174,7 @@ class StlViewer(commands.Bot):
             except discord.HTTPException:
                 log.warning("could not reply in channel %s", message.channel.id, exc_info=True)
 
-        await self._unreact(message, PENDING)
-        await self._react(message, DONE if delivered else FAILED)
+        return delivered
 
     def _cache_key(self, payload: bytes) -> str:
         """Hash the file together with the renderer identity and its settings.
@@ -420,4 +429,29 @@ def _safe_stem(filename: str, limit: int = 48) -> str:
 
 
 def _truncate(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+    return text if len(text) <= limit else text[: limit - 1] + "\N{HORIZONTAL ELLIPSIS}"
+
+
+@contextlib.asynccontextmanager
+async def _typing(channel) -> AsyncIterator[None]:
+    """Show "bot is typing..." for as long as the block runs.
+
+    discord.py refreshes the indicator every few seconds, so a slow render
+    keeps it alive. A channel that cannot show it simply gets nothing.
+    """
+    typing = getattr(channel, "typing", None)
+    if typing is None:
+        yield
+        return
+
+    try:
+        manager = typing()
+        await manager.__aenter__()
+    except Exception:  # noqa: BLE001 - missing permissions, unsynced thread, ...
+        yield
+        return
+    try:
+        yield
+    finally:
+        with contextlib.suppress(Exception):
+            await manager.__aexit__(None, None, None)
