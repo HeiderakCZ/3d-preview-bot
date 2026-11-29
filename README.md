@@ -246,12 +246,27 @@ upload limit.
 attachment ──▶ sha256 ──▶ cache hit? ──▶ reply
                   │
                   └──▶ worker process
-                         load      trimesh, cascadio → OpenCASCADE for STEP
+                         load      one pipeline per file family
                          clean     merge the vertex soup, drop degenerate faces
                          decimate  quadric, with a clustering fallback
                          render    orthographic turntable, flat shading
                          quantise  animated GIF
 ```
+
+### Pipelines
+
+Every family gets the reader that suits it instead of one generic path:
+
+| Pipeline | Formats | How it reads |
+| --- | --- | --- |
+| `stl` | `stl` | Binary layout parsed with `np.frombuffer`, ASCII falls back to trimesh |
+| `3mf` | `3mf` | `iterparse` straight out of the zip into `array` buffers |
+| `cad` | `step`, `stp`, `iges`, `igs`, `brep` | OpenCASCADE via cascadio, converted to glTF |
+| `mesh` | `obj`, `ply`, `off`, `glb`, `gltf`, `dae` | trimesh |
+
+The 3MF reader matters for memory: the generic loader turns every coordinate
+into a Python object first, which costs ~3x the RAM of the streaming reader.
+A 12 MB package that used to push a worker past 2 GB now fits comfortably.
 
 Rendering runs in a `ProcessPoolExecutor`, so a heavy model never blocks the
 event loop or other previews. Every job is bounded by `MAX_FACES`,
