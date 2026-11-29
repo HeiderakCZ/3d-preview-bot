@@ -107,7 +107,8 @@ class Settings:
     guild_ids: tuple[int, ...] = ()
     allowed_extensions: frozenset[str] = frozenset(DEFAULT_EXTENSIONS)
     max_file_mb: int = 25
-    max_concurrent: int = 2
+    max_concurrent: int = 1
+    max_worker_mb: int = 1536
     max_faces: int = 60000
     cache_dir: Path = Path("/data/cache")
     cache_max_mb: int = 2048
@@ -148,7 +149,8 @@ class Settings:
             guild_ids=_identifiers("GUILD_IDS"),
             allowed_extensions=_extensions("ALLOWED_EXTENSIONS"),
             max_file_mb=_integer("MAX_FILE_MB", 25, 1),
-            max_concurrent=_integer("MAX_CONCURRENT", 2, 1),
+            max_concurrent=_integer("MAX_CONCURRENT", 1, 1),
+            max_worker_mb=_integer("MAX_WORKER_MB", 1536, 0),
             max_faces=_integer("MAX_FACES", 60000, 100),
             cache_dir=Path(_text("CACHE_DIR", "/data/cache")),
             cache_max_mb=_integer("CACHE_MAX_MB", 2048, 0),

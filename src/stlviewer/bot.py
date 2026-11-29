@@ -10,6 +10,7 @@ import logging
 import re
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import discord
@@ -22,6 +23,7 @@ from .config import Settings
 from .jobs import render_model
 from .loaders import SUPPORTED_EXTENSIONS, ModelLoadError
 from .render import RENDERER_VERSION
+from .workers import limit_worker_memory
 
 log = logging.getLogger(__name__)
 
@@ -47,7 +49,7 @@ class StlViewer(commands.Bot):
         )
         self.settings = settings
         self.cache = Cache(settings.cache_dir, settings.cache_max_bytes)
-        self.pool = ProcessPoolExecutor(max_workers=settings.max_concurrent)
+        self.pool = self._new_pool()
         self.slots = asyncio.Semaphore(settings.max_concurrent)
         self.tasks: set[asyncio.Task] = set()
         self._synced = False
@@ -79,6 +81,20 @@ class StlViewer(commands.Bot):
     async def close(self) -> None:
         self.pool.shutdown(wait=False, cancel_futures=True)
         await super().close()
+
+    def _new_pool(self) -> ProcessPoolExecutor:
+        return ProcessPoolExecutor(
+            max_workers=self.settings.max_concurrent,
+            initializer=limit_worker_memory,
+            initargs=(self.settings.max_worker_mb,),
+        )
+
+    def _restart_pool(self) -> None:
+        """A killed worker poisons the executor for good; build a fresh one."""
+        log.warning("render worker died, restarting the process pool")
+        with contextlib.suppress(Exception):
+            self.pool.shutdown(wait=False, cancel_futures=True)
+        self.pool = self._new_pool()
 
     # ----------------------------------------------------------------- events
 
@@ -122,6 +138,19 @@ class StlViewer(commands.Bot):
                 continue
             except TimeoutError:
                 await self._reply(message, f"**{attachment.filename}** — rendering took too long")
+                continue
+            except MemoryError:
+                await self._reply(
+                    message,
+                    f"**{attachment.filename}** — that model needs more memory than this server has",
+                )
+                continue
+            except BrokenProcessPool:
+                await self._reply(
+                    message,
+                    f"**{attachment.filename}** — the file crashed the renderer, "
+                    "try a simpler export",
+                )
                 continue
             except Exception:  # noqa: BLE001 - never kill the handler
                 log.exception("render failed for %s", attachment.filename)
@@ -167,16 +196,20 @@ class StlViewer(commands.Bot):
             target = Path(workspace) / "preview.gif"
             async with self.slots:
                 loop = asyncio.get_running_loop()
-                stats = await asyncio.wait_for(
-                    loop.run_in_executor(
-                        self.pool,
-                        render_model,
-                        str(source),
-                        str(target),
-                        self.settings.job_options(),
-                    ),
-                    timeout=RENDER_TIMEOUT,
-                )
+                try:
+                    stats = await asyncio.wait_for(
+                        loop.run_in_executor(
+                            self.pool,
+                            render_model,
+                            str(source),
+                            str(target),
+                            self.settings.job_options(),
+                        ),
+                        timeout=RENDER_TIMEOUT,
+                    )
+                except BrokenProcessPool:
+                    self._restart_pool()
+                    raise
             stored = self.cache.put(digest, target, meta=stats)
         return stored, stats
 
