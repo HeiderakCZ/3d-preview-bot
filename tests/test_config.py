@@ -19,11 +19,13 @@ def test_defaults_are_sane(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DISCORD_TOKEN", "test-token")
     settings = Settings.from_env()
 
-    assert settings.max_file_mb == 25
+    assert settings.max_file_mb == 10
     assert "stl" in settings.allowed_extensions
     assert "step" in settings.allowed_extensions
     assert settings.render.size == 512
-    assert settings.max_file_bytes == 25 * 1024 * 1024
+    assert settings.max_file_bytes == 10 * 1024 * 1024
+    assert settings.max_queue == 20
+    assert settings.cooldown_seconds == 10
 
 
 def test_values_are_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:

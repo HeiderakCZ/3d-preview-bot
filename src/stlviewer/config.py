@@ -106,8 +106,11 @@ class Settings:
     token: str
     guild_ids: tuple[int, ...] = ()
     allowed_extensions: frozenset[str] = frozenset(DEFAULT_EXTENSIONS)
-    max_file_mb: int = 25
+    max_file_mb: int = 10
     max_concurrent: int = 2
+    max_queue: int = 20
+    cooldown_seconds: int = 10
+    max_uncompressed_mb: int = 256
     max_faces: int = 60000
     cache_dir: Path = Path("/data/cache")
     cache_max_mb: int = 2048
@@ -123,7 +126,11 @@ class Settings:
         return self.cache_max_mb * 1024 * 1024
 
     def job_options(self) -> dict[str, object]:
-        return {"max_faces": self.max_faces, "render": self.render.as_dict()}
+        return {
+            "max_faces": self.max_faces,
+            "max_uncompressed_bytes": self.max_uncompressed_mb * 1024 * 1024,
+            "render": self.render.as_dict(),
+        }
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -147,8 +154,11 @@ class Settings:
             token=token,
             guild_ids=_identifiers("GUILD_IDS"),
             allowed_extensions=_extensions("ALLOWED_EXTENSIONS"),
-            max_file_mb=_integer("MAX_FILE_MB", 25, 1),
+            max_file_mb=_integer("MAX_FILE_MB", 10, 1),
             max_concurrent=_integer("MAX_CONCURRENT", 2, 1),
+            max_queue=_integer("MAX_QUEUE", 20, 1),
+            cooldown_seconds=_integer("COOLDOWN_SECONDS", 10, 0),
+            max_uncompressed_mb=_integer("MAX_UNCOMPRESSED_MB", 256, 1),
             max_faces=_integer("MAX_FACES", 60000, 100),
             cache_dir=Path(_text("CACHE_DIR", "/data/cache")),
             cache_max_mb=_integer("CACHE_MAX_MB", 2048, 0),

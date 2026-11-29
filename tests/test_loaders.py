@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -43,3 +44,23 @@ def test_empty_file_is_rejected(tmp_path: Path) -> None:
     path.write_bytes(b"")
     with pytest.raises(ModelLoadError):
         load_model(path)
+
+
+def test_zip_bomb_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "bomb.3mf"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("3D/Objects/object_1.model", "x" * 200_000)
+
+    with pytest.raises(ModelLoadError, match="expands to more than"):
+        load_model(path, max_uncompressed_bytes=10_000)
+
+
+def test_normal_archive_passes_the_guard(tmp_path: Path) -> None:
+    path = tmp_path / "small.3mf"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("3D/Objects/object_1.model", "x" * 1_000)
+
+    # The guard passes, the file then fails as a 3MF, which is a different error.
+    with pytest.raises(ModelLoadError) as error:
+        load_model(path, max_uncompressed_bytes=1_000_000)
+    assert "expands" not in str(error.value)

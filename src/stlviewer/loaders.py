@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import io
 import logging
+import zipfile
 from pathlib import Path
 
 import trimesh
 
 log = logging.getLogger(__name__)
+
+# 3MF is a zip container: refuse archives that expand into gigabytes.
+MAX_ARCHIVE_ENTRIES = 5000
 
 MESH_EXTENSIONS = frozenset({"stl", "obj", "ply", "off", "glb", "gltf", "3mf", "dae"})
 CAD_EXTENSIONS = frozenset({"step", "stp", "iges", "igs", "brep"})
@@ -19,7 +23,7 @@ class ModelLoadError(RuntimeError):
     """The file could not be turned into a renderable mesh."""
 
 
-def load_model(path: Path) -> trimesh.Trimesh:
+def load_model(path: Path, *, max_uncompressed_bytes: int = 256 * 1024 * 1024) -> trimesh.Trimesh:
     """Load ``path`` and return one cleaned triangle mesh.
 
     Raises :class:`ModelLoadError` with a human readable reason when the file
@@ -29,6 +33,9 @@ def load_model(path: Path) -> trimesh.Trimesh:
     if suffix not in SUPPORTED_EXTENSIONS:
         raise ModelLoadError(f".{suffix} is not a supported 3D format")
 
+    if suffix in {"3mf"}:
+        _guard_archive(path, max_uncompressed_bytes)
+
     scene = _load_cad(path, suffix) if suffix in CAD_EXTENSIONS else _load_mesh(path)
 
     mesh = _to_mesh(scene)
@@ -36,6 +43,34 @@ def load_model(path: Path) -> trimesh.Trimesh:
     if len(mesh.faces) == 0:
         raise ModelLoadError("the file contains no triangles")
     return mesh
+
+
+def _guard_archive(path: Path, max_uncompressed_bytes: int) -> None:
+    """Decompress the archive into the void while counting, so a lying header
+    cannot sneak a zip bomb past us."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            entries = [entry for entry in archive.infolist() if not entry.is_dir()]
+            if len(entries) > MAX_ARCHIVE_ENTRIES:
+                raise ModelLoadError(
+                    f"the file contains {len(entries)} parts, which is too many"
+                )
+            total = 0
+            chunk_size = 1024 * 1024
+            for entry in entries:
+                with archive.open(entry) as handle:
+                    while chunk := handle.read(chunk_size):
+                        total += len(chunk)
+                        if total > max_uncompressed_bytes:
+                            limit = max_uncompressed_bytes // (1024 * 1024)
+                            raise ModelLoadError(
+                                f"the file expands to more than {limit} MB, refusing to open it"
+                            )
+    except ModelLoadError:
+        raise
+    except (zipfile.BadZipFile, OSError):
+        # Not our problem: trimesh will report the broken file itself.
+        log.debug("archive guard could not inspect %s", path.name)
 
 
 def _load_mesh(path: Path) -> trimesh.Scene:

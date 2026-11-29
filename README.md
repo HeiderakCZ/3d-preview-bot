@@ -222,8 +222,11 @@ Everything lives in `.env`; every value has a working default except the token.
 | `DISCORD_TOKEN` | – | **Required.** Bot token |
 | `GUILD_IDS` | empty | Comma separated server IDs; empty = all servers |
 | `ALLOWED_EXTENSIONS` | see `.env.example` | File types that trigger a preview |
-| `MAX_FILE_MB` | `25` | Ignore bigger files (Discord's own bot download cap) |
+| `MAX_FILE_MB` | `10` | Ignore bigger files (Discord's own bot download cap is 25) |
 | `MAX_CONCURRENT` | `2` | Parallel renders; one per vCPU is plenty |
+| `MAX_QUEUE` | `20` | Queued + running jobs before the bot answers "busy" |
+| `COOLDOWN_SECONDS` | `10` | Per-member wait between previews, `0` disables it |
+| `MAX_UNCOMPRESSED_MB` | `256` | 3MF archives may not expand beyond this |
 | `RENDER_SIZE` | `512` | Frame size in pixels |
 | `RENDER_FRAMES` | `32` | Frames per turn |
 | `RENDER_FRAME_MS` | `52` | Delay per frame |

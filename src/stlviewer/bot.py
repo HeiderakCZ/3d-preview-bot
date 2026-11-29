@@ -10,6 +10,7 @@ import logging
 import re
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import discord
@@ -20,6 +21,7 @@ from . import __version__
 from .cache import Cache
 from .config import Settings
 from .jobs import render_model
+from .limits import RateLimiter, WorkQueue
 from .loaders import SUPPORTED_EXTENSIONS, ModelLoadError
 from .render import RENDERER_VERSION
 
@@ -49,6 +51,8 @@ class StlViewer(commands.Bot):
         self.cache = Cache(settings.cache_dir, settings.cache_max_bytes)
         self.pool = ProcessPoolExecutor(max_workers=settings.max_concurrent)
         self.slots = asyncio.Semaphore(settings.max_concurrent)
+        self.limiter = RateLimiter(settings.cooldown_seconds)
+        self.queue = WorkQueue(settings.max_queue)
         self.tasks: set[asyncio.Task] = set()
         self._synced = False
 
@@ -101,13 +105,28 @@ class StlViewer(commands.Bot):
         if not accepted:
             return
 
+        if not self.limiter.allow(message.author.id):
+            wait = self.limiter.retry_after(message.author.id)
+            await self._reply(
+                message,
+                f"One preview at a time, please — try again in {max(1, int(wait + 0.5))} s.",
+            )
+            return
+        if not self.queue.try_acquire():
+            await self._reply(message, "I am still working through a queue of previews, try again shortly.")
+            return
+
         task = asyncio.create_task(
             self._handle_attachments(message, accepted[:MAX_ATTACHMENTS_PER_MESSAGE])
         )
         self.tasks.add(task)
-        task.add_done_callback(self.tasks.discard)
+        task.add_done_callback(self._finished)
 
     # ------------------------------------------------------------- rendering
+
+    def _finished(self, task: asyncio.Task) -> None:
+        self.tasks.discard(task)
+        self.queue.release()
 
     async def _handle_attachments(
         self, message: discord.Message, attachments: list[discord.Attachment]
@@ -122,6 +141,13 @@ class StlViewer(commands.Bot):
                 continue
             except TimeoutError:
                 await self._reply(message, f"**{attachment.filename}** — rendering took too long")
+                continue
+            except BrokenProcessPool:
+                await self._reply(
+                    message,
+                    f"**{attachment.filename}** — the file crashed the renderer, "
+                    "please try a different export",
+                )
                 continue
             except Exception:  # noqa: BLE001 - never kill the handler
                 log.exception("render failed for %s", attachment.filename)
@@ -151,34 +177,50 @@ class StlViewer(commands.Bot):
         return fingerprint.hexdigest()
 
     async def _render(self, attachment: discord.Attachment) -> tuple[Path, dict]:
-        """Return a cached or freshly rendered GIF plus its statistics."""
-        payload = await attachment.read()
-        digest = self._cache_key(payload)
+        """Return a cached or freshly rendered GIF plus its statistics.
 
-        cached = self.cache.get(digest)
-        if cached is not None:
-            log.debug("cache hit for %s", attachment.filename)
-            return cached, self.cache.meta(digest) or {}
+        The download happens inside the semaphore: otherwise anyone could
+        queue dozens of 10 MB attachments and exhaust the container's memory
+        before a single render even starts.
+        """
+        async with self.slots:
+            payload = await attachment.read()
+            digest = self._cache_key(payload)
 
-        suffix = Path(attachment.filename).suffix.lower() or ".bin"
-        with tempfile.TemporaryDirectory(prefix="stlviewer-") as workspace:
-            source = Path(workspace) / f"model{suffix}"
-            source.write_bytes(payload)
-            target = Path(workspace) / "preview.gif"
-            async with self.slots:
+            cached = self.cache.get(digest)
+            if cached is not None:
+                log.debug("cache hit for %s", attachment.filename)
+                return cached, self.cache.meta(digest) or {}
+
+            suffix = Path(attachment.filename).suffix.lower() or ".bin"
+            with tempfile.TemporaryDirectory(prefix="stlviewer-") as workspace:
+                source = Path(workspace) / f"model{suffix}"
+                source.write_bytes(payload)
+                target = Path(workspace) / "preview.gif"
                 loop = asyncio.get_running_loop()
-                stats = await asyncio.wait_for(
-                    loop.run_in_executor(
-                        self.pool,
-                        render_model,
-                        str(source),
-                        str(target),
-                        self.settings.job_options(),
-                    ),
-                    timeout=RENDER_TIMEOUT,
-                )
-            stored = self.cache.put(digest, target, meta=stats)
-        return stored, stats
+                try:
+                    stats = await asyncio.wait_for(
+                        loop.run_in_executor(
+                            self.pool,
+                            render_model,
+                            str(source),
+                            str(target),
+                            self.settings.job_options(),
+                        ),
+                        timeout=RENDER_TIMEOUT,
+                    )
+                except BrokenProcessPool:
+                    self._restart_pool()
+                    raise
+                stored = self.cache.put(digest, target, meta=stats)
+            return stored, stats
+
+    def _restart_pool(self) -> None:
+        """A crashed worker poisons the executor forever; build a fresh one."""
+        log.warning("render worker died, restarting the process pool")
+        with contextlib.suppress(Exception):
+            self.pool.shutdown(wait=False, cancel_futures=True)
+        self.pool = ProcessPoolExecutor(max_workers=self.settings.max_concurrent)
 
     async def _send_preview(
         self,
