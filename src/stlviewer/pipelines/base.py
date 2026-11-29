@@ -18,6 +18,8 @@ class LoadOptions:
 
     max_uncompressed_bytes: int = 256 * 1024 * 1024
     max_input_faces: int = 4_000_000
+    # Meshes above this are clustered before they ever reach the renderer.
+    max_triangles: int = 300_000
 
 
 def to_mesh(scene: trimesh.Trimesh | trimesh.Scene | None) -> trimesh.Trimesh:

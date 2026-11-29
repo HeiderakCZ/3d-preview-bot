@@ -59,7 +59,10 @@ def _clean(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
     except Exception:  # noqa: BLE001 - best effort
         log.debug("could not drop non finite vertices")
     try:
-        mesh.merge_vertices()
+        # Indexed formats (3MF) already share vertices; re-merging them is a
+        # large allocation for no benefit.
+        if not mesh.metadata.get("indexed"):
+            mesh.merge_vertices()
         mesh.update_faces(mesh.nondegenerate_faces())
         mesh.remove_unreferenced_vertices()
     except Exception:  # noqa: BLE001 - best effort

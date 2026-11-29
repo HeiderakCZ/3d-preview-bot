@@ -114,41 +114,84 @@ def _kept_shape(original: trimesh.Trimesh, reduced: trimesh.Trimesh) -> bool:
 
 
 def _cluster(mesh: trimesh.Trimesh, target: int) -> trimesh.Trimesh:
-    """Cheap dependency free decimation by snapping vertices to a grid.
+    """Cheap dependency free decimation by snapping vertices to a grid."""
+    vertices, faces = cluster_decimate(
+        np.asarray(mesh.vertices, dtype=np.float64),
+        np.asarray(mesh.faces, dtype=np.int64),
+        target,
+    )
+    if len(faces) == 0:
+        return mesh
+    return trimesh.Trimesh(vertices=vertices, faces=faces, process=True)
 
-    Quality is below quadric decimation but it never fails and needs no
-    compiler, which keeps the Docker image portable (including ARM).
+
+def cluster_decimate(
+    vertices: np.ndarray, faces: np.ndarray, target: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Grid vertex clustering on plain arrays.
+
+    Quality is below quadric decimation but it never fails, needs no compiler
+    and works on a mesh that was never fully assembled — which is what the 3MF
+    pipeline needs when a package holds millions of triangles.
+
+    The grid resolution is searched so the result lands just under ``target``
+    instead of being stuck at a fixed ladder of cell counts.
+
+    Returns ``(vertices, faces)``; the input arrays are not modified.
     """
-    vertices = np.asarray(mesh.vertices, dtype=np.float64)
-    faces = np.asarray(mesh.faces, dtype=np.int64)
+    vertices = np.asarray(vertices, dtype=np.float64)
+    faces = np.asarray(faces, dtype=np.int64)
+    if len(faces) <= target or len(vertices) == 0:
+        return vertices, faces
+
     low = vertices.min(axis=0)
     span = np.maximum(vertices.max(axis=0) - low, 1e-12)
 
-    for cells in (192, 160, 128, 96, 72, 56, 44, 32, 24, 16):
-        cell = span / cells
-        keys = np.floor((vertices - low) / cell).astype(np.int64)
-        unique, inverse = np.unique(keys, axis=0, return_inverse=True)
-        new_faces = inverse.reshape(-1)[faces]
-        keep = (
-            (new_faces[:, 0] != new_faces[:, 1])
-            & (new_faces[:, 1] != new_faces[:, 2])
-            & (new_faces[:, 0] != new_faces[:, 2])
-        )
-        kept = new_faces[keep]
-        if len(kept) == 0:
+    # Faces of a surface grow roughly with cells squared, so this is a good
+    # first guess; a few refinements land close to the budget.
+    cells = max(8, int(np.sqrt(max(target, 4) / 2.0)))
+    best: tuple[np.ndarray, np.ndarray] | None = None
+    for _ in range(5):
+        result = _cluster_at(vertices, faces, low, span, cells)
+        if result is None:
+            cells = max(8, int(cells * 1.5))
             continue
-        if len(kept) <= target or cells == 16:
-            counts = np.bincount(inverse.reshape(-1), minlength=len(unique)).astype(np.float64)
-            centroids = np.column_stack(
-                [
-                    np.bincount(
-                        inverse.reshape(-1), weights=vertices[:, axis], minlength=len(unique)
-                    )
-                    / np.maximum(counts, 1.0)
-                    for axis in range(3)
-                ]
-            )
-            reduced = trimesh.Trimesh(vertices=centroids, faces=kept, process=True)
-            if len(reduced.faces) > 0:
-                return reduced
-    return mesh
+        if len(result[1]) <= target:
+            if best is None or len(result[1]) > len(best[1]):
+                best = result
+            if len(result[1]) >= target * 0.7:
+                break
+            cells = int(cells * 1.25) + 1
+        else:
+            cells = max(8, int(cells * 0.8))
+
+    if best is not None:
+        return best
+    coarse = _cluster_at(vertices, faces, low, span, 16)
+    return coarse if coarse is not None else (vertices, faces)
+
+
+def _cluster_at(vertices, faces, low, span, cells):
+    cell = span / cells
+    keys = np.floor((vertices - low) / cell).astype(np.int64)
+    unique, inverse = np.unique(keys, axis=0, return_inverse=True)
+    flat_inverse = inverse.reshape(-1)
+    new_faces = flat_inverse[faces]
+    keep = (
+        (new_faces[:, 0] != new_faces[:, 1])
+        & (new_faces[:, 1] != new_faces[:, 2])
+        & (new_faces[:, 0] != new_faces[:, 2])
+    )
+    kept = new_faces[keep]
+    if len(kept) == 0:
+        return None
+
+    counts = np.bincount(flat_inverse, minlength=len(unique)).astype(np.float64)
+    centroids = np.column_stack(
+        [
+            np.bincount(flat_inverse, weights=vertices[:, axis], minlength=len(unique))
+            / np.maximum(counts, 1.0)
+            for axis in range(3)
+        ]
+    )
+    return centroids, kept
