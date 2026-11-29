@@ -17,6 +17,10 @@ from .config import RenderSettings
 
 log = logging.getLogger(__name__)
 
+# Bump when the rendered output changes: it is part of the cache key, so old
+# previews are regenerated instead of being served from the cache.
+RENDERER_VERSION = "4"
+
 # Light directions in camera space (x right, y towards the viewer, z up).
 KEY_LIGHT = np.array([-0.42, 0.62, 0.66])
 FILL_LIGHT = np.array([0.55, 0.30, -0.25])

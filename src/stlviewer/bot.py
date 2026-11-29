@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import json
 import logging
 import re
 import tempfile
@@ -20,6 +21,7 @@ from .cache import Cache
 from .config import Settings
 from .jobs import render_model
 from .loaders import SUPPORTED_EXTENSIONS, ModelLoadError
+from .render import RENDERER_VERSION
 
 log = logging.getLogger(__name__)
 
@@ -136,10 +138,22 @@ class StlViewer(commands.Bot):
         await self._unreact(message, PENDING)
         await self._react(message, DONE if delivered else FAILED)
 
+    def _cache_key(self, payload: bytes) -> str:
+        """Hash the file together with the renderer identity and its settings.
+
+        Without this a preview made by an older version of the code would be
+        served from the cache forever, which looks exactly like "the fix did
+        nothing".
+        """
+        fingerprint = hashlib.sha256(payload)
+        fingerprint.update(RENDERER_VERSION.encode())
+        fingerprint.update(json.dumps(self.settings.job_options(), sort_keys=True).encode())
+        return fingerprint.hexdigest()
+
     async def _render(self, attachment: discord.Attachment) -> tuple[Path, dict]:
         """Return a cached or freshly rendered GIF plus its statistics."""
         payload = await attachment.read()
-        digest = hashlib.sha256(payload).hexdigest()
+        digest = self._cache_key(payload)
 
         cached = self.cache.get(digest)
         if cached is not None:
