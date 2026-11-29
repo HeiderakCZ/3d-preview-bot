@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from stlviewer.bot import _safe_stem, _typing, _truncate
+from stlviewer.bot import _safe_stem, _truncate, _typing
 
 
 class _Manager:
