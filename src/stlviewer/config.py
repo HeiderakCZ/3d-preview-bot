@@ -81,7 +81,7 @@ class RenderSettings:
 
     size: int = 512
     frames: int = 32
-    duration_ms: int = 45
+    duration_ms: int = 52
     supersample: int = 2
     tilt_deg: float = 18.0
     background: str = "#1e1f22"
@@ -136,7 +136,7 @@ class Settings:
         render = RenderSettings(
             size=_integer("RENDER_SIZE", 512, 64),
             frames=_integer("RENDER_FRAMES", 32, 4),
-            duration_ms=_integer("RENDER_FRAME_MS", 45, 10),
+            duration_ms=_integer("RENDER_FRAME_MS", 52, 10),
             supersample=_integer("RENDER_SUPERSAMPLE", 2, 1),
             tilt_deg=_number("RENDER_TILT", 18.0),
             background=_text("RENDER_BACKGROUND", "#1e1f22"),

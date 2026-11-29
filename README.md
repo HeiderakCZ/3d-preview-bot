@@ -226,7 +226,7 @@ Everything lives in `.env`; every value has a working default except the token.
 | `MAX_CONCURRENT` | `2` | Parallel renders; one per vCPU is plenty |
 | `RENDER_SIZE` | `512` | Frame size in pixels |
 | `RENDER_FRAMES` | `32` | Frames per turn |
-| `RENDER_FRAME_MS` | `45` | Delay per frame |
+| `RENDER_FRAME_MS` | `52` | Delay per frame |
 | `RENDER_SUPERSAMPLE` | `2` | Anti-aliasing factor |
 | `RENDER_TILT` | `18` | Camera tilt in degrees |
 | `RENDER_BACKGROUND` | `#1e1f22` | Background colour |
