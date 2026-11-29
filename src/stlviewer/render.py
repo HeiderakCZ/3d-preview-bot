@@ -8,6 +8,7 @@ libraries. That is what makes the Docker image portable.
 from __future__ import annotations
 
 import logging
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -19,14 +20,20 @@ log = logging.getLogger(__name__)
 
 # Bump when the rendered output changes: it is part of the cache key, so old
 # previews are regenerated instead of being served from the cache.
-RENDERER_VERSION = "6"
+RENDERER_VERSION = "7"
 
 # Light directions in camera space (x right, y towards the viewer, z up).
 KEY_LIGHT = np.array([-0.42, 0.62, 0.66])
+KEY_LIGHT = KEY_LIGHT / np.linalg.norm(KEY_LIGHT)
 FILL_LIGHT = np.array([0.55, 0.30, -0.25])
+FILL_LIGHT = FILL_LIGHT / np.linalg.norm(FILL_LIGHT)
 
 # Fraction of the frame the model may fill.
 FRAME_MARGIN = 0.94
+
+# Triangles smaller than this many square pixels (at supersampled resolution)
+# are skipped: they cost a Python call to PIL and cover nothing.
+MIN_PIXEL_AREA = 0.15
 
 
 def render_gif(
@@ -82,8 +89,17 @@ def _can_cull(vertices: np.ndarray, faces: np.ndarray) -> bool:
     edges = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
     if len(edges) == 0:
         return False
-    _, directed_counts = np.unique(edges, axis=0, return_counts=True)
-    _, undirected_counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+
+    # Pack both endpoints into one int64 and sort 1-D: np.unique(axis=0) packs
+    # rows into a void dtype and compares with memcmp, which is an order of
+    # magnitude slower for a few hundred thousand edges.
+    base = int(vertices.shape[0]) + 1
+    start = edges[:, 0].astype(np.int64)
+    end = edges[:, 1].astype(np.int64)
+    _, directed_counts = np.unique(start * base + end, return_counts=True)
+    low = np.minimum(start, end)
+    high = np.maximum(start, end)
+    _, undirected_counts = np.unique(low * base + high, return_counts=True)
 
     # A handful of defects is fine (booleans and STEP tessellation leave a few);
     # a real open surface has boundary edges everywhere.
@@ -142,8 +158,7 @@ def _draw_frame(
             return image
         triangles = triangles[facing]
         normals = normals[facing]
-        order = np.argsort(triangles[:, :, 1].mean(axis=1))
-        groups = [order]
+        facing = np.ones(len(triangles), dtype=bool)
     else:
         # Two passes: back facing polygons first, then the ones facing the
         # camera. Within a pass the usual far-to-near order applies. Drawing
@@ -151,32 +166,56 @@ def _draw_frame(
         # back face from painting stripes over the front one.
         facing = normals[:, 1] > 0.0
         normals[~facing] *= -1.0  # two sided lighting
-        depth = triangles[:, :, 1].mean(axis=1)
-        back = np.flatnonzero(~facing)
-        front = np.flatnonzero(facing)
-        groups = [back[np.argsort(depth[back])], front[np.argsort(depth[front])]]
 
-    lambert = np.clip(normals @ (KEY_LIGHT / np.linalg.norm(KEY_LIGHT)), 0.0, None)
-    bounce = np.clip(normals @ (FILL_LIGHT / np.linalg.norm(FILL_LIGHT)), 0.0, None)
+    screen_x = (triangles[:, :, 0] * 0.5 + 0.5) * pixels
+    screen_y = (0.5 - triangles[:, :, 2] * 0.5) * pixels
+
+    # Each triangle costs one Python call to PIL, so drop the ones that cover
+    # less than a pixel: they are invisible but not free.
+    area = 0.5 * np.abs(
+        (screen_x[:, 1] - screen_x[:, 0]) * (screen_y[:, 2] - screen_y[:, 0])
+        - (screen_x[:, 2] - screen_x[:, 0]) * (screen_y[:, 1] - screen_y[:, 0])
+    )
+    keep = area >= MIN_PIXEL_AREA
+    if not np.all(keep):
+        triangles = triangles[keep]
+        normals = normals[keep]
+        screen_x = screen_x[keep]
+        screen_y = screen_y[keep]
+        facing = facing[keep]
+        if not len(triangles):
+            return image
+
+    lambert = np.clip(normals @ KEY_LIGHT, 0.0, None)
+    bounce = np.clip(normals @ FILL_LIGHT, 0.0, None)
     shade = np.clip(0.24 + 0.78 * lambert + 0.15 * bounce, 0.0, 1.0)
 
     colours = np.clip(base_colour[None, :] * shade[:, None], 0.0, 255.0).astype(np.uint8)
 
     depth = triangles[:, :, 1].mean(axis=1)
-    screen_x = (triangles[:, :, 0] * 0.5 + 0.5) * pixels
-    screen_y = (0.5 - triangles[:, :, 2] * 0.5) * pixels
+    if cull:
+        groups = [np.argsort(depth)]
+    else:
+        back = np.flatnonzero(~facing)
+        front = np.flatnonzero(facing)
+        groups = [back[np.argsort(depth[back])], front[np.argsort(depth[front])]]
+
     coordinates = np.stack((screen_x, screen_y), axis=2).reshape(len(triangles), 6)
 
     draw = ImageDraw.Draw(image)
     coordinate_rows = coordinates.tolist()
     colour_rows = colours.tolist()
-    # Outline in the fill colour closes the hairline seams that appear between
-    # adjacent triangles.
+    # When supersampling, the downscale already blends the hairline seams
+    # between adjacent triangles, and stroking every polygon costs ~15%.
+    stroke = options.supersample == 1
     for group in groups:
         for index in group.tolist():
             polygon = coordinate_rows[index]
             colour = tuple(colour_rows[index])
-            draw.polygon(polygon, fill=colour, outline=colour)
+            if stroke:
+                draw.polygon(polygon, fill=colour, outline=colour)
+            else:
+                draw.polygon(polygon, fill=colour)
 
     if options.supersample > 1:
         return image.resize((options.size, options.size), Image.LANCZOS)
@@ -201,6 +240,7 @@ def _save_gif(images: list[Image.Image], destination: Path, options: RenderSetti
     )
 
 
+@lru_cache(maxsize=8)
 def _gradient(size: int, rgb: tuple[int, int, int]) -> Image.Image:
     top = np.clip(np.array(rgb, dtype=np.float64) * 1.10, 0.0, 255.0)
     bottom = np.clip(np.array(rgb, dtype=np.float64) * 0.78, 0.0, 255.0)

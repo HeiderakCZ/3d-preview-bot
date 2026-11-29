@@ -55,18 +55,20 @@ class Cache:
         """Drop the least recently used entries until the cache fits its budget."""
         if self.max_bytes <= 0:
             return
-        entries = sorted(
-            (entry for entry in self.root.iterdir() if entry.is_file()),
-            key=lambda entry: entry.stat().st_mtime,
-        )
-        total = sum(entry.stat().st_size for entry in entries)
+        entries = []
+        with contextlib.suppress(OSError), os.scandir(self.root) as scan:
+            for item in scan:
+                if item.is_file():
+                    stat = item.stat()
+                    entries.append((stat.st_mtime, stat.st_size, Path(item.path)))
+        entries.sort()
+        total = sum(size for _, size, _ in entries)
         target = int(self.max_bytes * 0.9)
         removed = 0
-        for entry in entries:
+        for _, size, entry in entries:
             if total <= target:
                 break
             try:
-                size = entry.stat().st_size
                 entry.unlink()
                 total -= size
                 removed += 1

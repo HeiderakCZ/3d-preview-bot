@@ -62,7 +62,9 @@ def _clean(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
         # Indexed formats (3MF) already share vertices; re-merging them is a
         # large allocation for no benefit.
         if not mesh.metadata.get("indexed"):
-            mesh.merge_vertices()
+            # 3 digits = 1 um, which keeps trimesh on its fast uint64 hash path
+            # instead of a 24 byte structured sort of every vertex.
+            mesh.merge_vertices(digits_vertex=3)
         mesh.update_faces(mesh.nondegenerate_faces())
         mesh.remove_unreferenced_vertices()
     except Exception:  # noqa: BLE001 - best effort

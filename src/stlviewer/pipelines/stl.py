@@ -19,6 +19,10 @@ SUFFIXES = frozenset({"stl"})
 
 HEADER = 84
 RECORD = 50
+# normal (3 float32) + three vertices (9 float32) + attribute byte count
+RECORD_DTYPE = np.dtype(
+    [("normal", "<f4", (3,)), ("vertices", "<f4", (3, 3)), ("attribute", "<u2")]
+)
 # Trailing slack some exporters add after the last triangle.
 SLACK = 4096
 
@@ -51,10 +55,10 @@ def _from_binary(data: bytes, count: int, options: LoadOptions) -> trimesh.Trime
             f"the mesh has {count:,} triangles, more than this server renders "
             f"({options.max_input_faces:,})"
         )
-    records = np.frombuffer(data, dtype=np.uint8, count=count * RECORD, offset=HEADER)
-    # Bytes 12..48 of each record are the three vertices, 3 float32 each.
-    triangles = records.reshape(count, RECORD)[:, 12:48].copy().view(np.float32)
-    vertices = triangles.reshape(-1, 3).astype(np.float64)
+    # A structured view reads the three vertices in place, with no intermediate
+    # copy of the vertex soup.
+    records = np.frombuffer(data, dtype=RECORD_DTYPE, count=count, offset=HEADER)
+    vertices = records["vertices"].reshape(-1, 3).astype(np.float64)
     faces = np.arange(count * 3, dtype=np.int64).reshape(count, 3)
     # loaders._clean merges the vertices once, for every pipeline.
     return trimesh.Trimesh(vertices=vertices, faces=faces, process=False)

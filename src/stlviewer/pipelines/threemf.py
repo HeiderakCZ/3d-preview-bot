@@ -316,7 +316,7 @@ class _PartReader:
             return
 
         vertices = _VERTEX_FAST.findall(segment)
-        if len(vertices) != len(_VERTEX_ANY.findall(segment)):
+        if len(vertices) != segment.count(b"<vertex"):
             raise _Fallback("vertex attributes are not in x, y, z order")
         if vertices:
             block = np.array(vertices, dtype=np.float32)
@@ -324,7 +324,7 @@ class _PartReader:
             self.vertex_count += len(vertices)
 
         triangles = _TRIANGLE_FAST.findall(segment)
-        if len(triangles) != len(_TRIANGLE_ANY.findall(segment)):
+        if len(triangles) != segment.count(b"<triangle"):
             raise _Fallback("triangle attributes are not in v1, v2, v3 order")
         if triangles:
             block = np.array(triangles, dtype=np.uint32)

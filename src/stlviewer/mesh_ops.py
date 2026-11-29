@@ -100,10 +100,9 @@ def _kept_shape(original: trimesh.Trimesh, reduced: trimesh.Trimesh) -> bool:
     if area_before > 0.0 and not 0.85 <= area_after / area_before <= 1.20:
         return False
 
-    volume_before = float(original.volume)
-    volume_after = float(reduced.volume)
+    volume_before = _signed_volume(original)
     if abs(volume_before) > 1e-9:
-        ratio = volume_after / volume_before
+        ratio = _signed_volume(reduced) / volume_before
         if not 0.85 <= ratio <= 1.20:
             return False
 
@@ -111,6 +110,20 @@ def _kept_shape(original: trimesh.Trimesh, reduced: trimesh.Trimesh) -> bool:
     after = np.asarray(reduced.extents, dtype=np.float64)
     ratio = after / np.maximum(before, 1e-9)
     return bool(np.all(ratio > 0.9) and np.all(ratio < 1.1))
+
+
+def _signed_volume(mesh: trimesh.Trimesh) -> float:
+    """Divergence theorem in three lines.
+
+    ``Trimesh.volume`` goes through ``mass_properties`` and builds the full
+    inertia integral — a couple of hundred megabytes of temporaries to read a
+    single number.
+    """
+    corners = np.asarray(mesh.vertices, dtype=np.float64)[np.asarray(mesh.faces)]
+    return float(
+        np.einsum("ij,ij->i", corners[:, 0], np.cross(corners[:, 1], corners[:, 2])).sum()
+        / 6.0
+    )
 
 
 def _cluster(mesh: trimesh.Trimesh, target: int) -> trimesh.Trimesh:
@@ -122,7 +135,7 @@ def _cluster(mesh: trimesh.Trimesh, target: int) -> trimesh.Trimesh:
     )
     if len(faces) == 0:
         return mesh
-    return trimesh.Trimesh(vertices=vertices, faces=faces, process=True)
+    return trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
 
 
 def cluster_decimate(
@@ -173,9 +186,12 @@ def cluster_decimate(
 
 def _cluster_at(vertices, faces, low, span, cells):
     cell = span / cells
-    keys = np.floor((vertices - low) / cell).astype(np.int64)
-    unique, inverse = np.unique(keys, axis=0, return_inverse=True)
-    flat_inverse = inverse.reshape(-1)
+    grid = np.floor((vertices - low) / cell).astype(np.int64)
+    # Pack the three cell indices into one int64 and sort 1-D; np.unique with
+    # axis=0 falls back to a memcmp sort over void rows and is far slower.
+    packed = (grid[:, 0] << 42) | (grid[:, 1] << 21) | grid[:, 2]
+    unique, inverse = np.unique(packed, return_inverse=True)
+    flat_inverse = inverse
     new_faces = flat_inverse[faces]
     keep = (
         (new_faces[:, 0] != new_faces[:, 1])
