@@ -15,6 +15,9 @@ services:
       - cache:/data
     # Rendering is CPU bound; keep a busy server responsive.
     cpus: "2.0"
+    # Ceiling for the whole container. With MAX_CONCURRENT=1 and
+    # MAX_WORKER_MB=1536 this leaves room for the bot process. Raise it
+    # (and MAX_WORKER_MB) on a big VPS if you need heavy models.
     mem_limit: 2g
     # The bot only writes to /data and /tmp.
     read_only: true

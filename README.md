@@ -117,7 +117,7 @@ Everything else has a working default. Optional but useful:
 
 ```dotenv
 GUILD_IDS=123456789012345678      # only serve this server (comma separated)
-MAX_CONCURRENT=2                  # parallel renders, 1 per vCPU is fine
+MAX_CONCURRENT=1                  # parallel renders, keep 1 on a small VPS
 RENDER_SIZE=512                   # frame size in pixels
 ```
 
@@ -223,11 +223,11 @@ Everything lives in `.env`; every value has a working default except the token.
 | `GUILD_IDS` | empty | Comma separated server IDs; empty = all servers |
 | `ALLOWED_EXTENSIONS` | see `.env.example` | File types that trigger a preview |
 | `MAX_FILE_MB` | `10` | Ignore bigger files (Discord's own bot download cap is 25) |
-| `MAX_CONCURRENT` | `2` | Parallel renders; one per vCPU is plenty |
+| `MAX_CONCURRENT` | `1` | Parallel renders; raise only together with `mem_limit` |
 | `MAX_QUEUE` | `20` | Queued + running jobs before the bot answers "busy" |
 | `COOLDOWN_SECONDS` | `10` | Per-member wait between previews, `0` disables it |
 | `MAX_UNCOMPRESSED_MB` | `256` | 3MF archives may not expand beyond this |
-| `MAX_WORKER_MB` | `1024` | Address space per render worker; bigger models fail cleanly |
+| `MAX_WORKER_MB` | `1536` | Address space per render worker; bigger models fail cleanly |
 | `MAX_INPUT_FACES` | `4000000` | Reject denser binary STLs before loading |
 | `RENDER_SIZE` | `512` | Frame size in pixels |
 | `RENDER_FRAMES` | `32` | Frames per turn |

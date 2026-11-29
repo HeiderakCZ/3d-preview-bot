@@ -107,9 +107,9 @@ class Settings:
     guild_ids: tuple[int, ...] = ()
     allowed_extensions: frozenset[str] = frozenset(DEFAULT_EXTENSIONS)
     max_file_mb: int = 10
-    max_concurrent: int = 2
+    max_concurrent: int = 1
     max_queue: int = 20
-    max_worker_mb: int = 1024
+    max_worker_mb: int = 1536
     max_input_faces: int = 4000000
     cooldown_seconds: int = 10
     max_uncompressed_mb: int = 256
@@ -158,9 +158,9 @@ class Settings:
             guild_ids=_identifiers("GUILD_IDS"),
             allowed_extensions=_extensions("ALLOWED_EXTENSIONS"),
             max_file_mb=_integer("MAX_FILE_MB", 10, 1),
-            max_concurrent=_integer("MAX_CONCURRENT", 2, 1),
+            max_concurrent=_integer("MAX_CONCURRENT", 1, 1),
             max_queue=_integer("MAX_QUEUE", 20, 1),
-            max_worker_mb=_integer("MAX_WORKER_MB", 1024, 0),
+            max_worker_mb=_integer("MAX_WORKER_MB", 1536, 0),
             max_input_faces=_integer("MAX_INPUT_FACES", 4_000_000, 1000),
             cooldown_seconds=_integer("COOLDOWN_SECONDS", 10, 0),
             max_uncompressed_mb=_integer("MAX_UNCOMPRESSED_MB", 256, 1),
